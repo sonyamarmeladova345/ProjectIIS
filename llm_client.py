@@ -26,6 +26,9 @@ llm_client.py — доступ к языковой модели за общим 
 работа, сданная на LLM_BACKEND=fake, не принимается.
 """
 
+import re
+import requests
+
 import config
 from contracts import LLMClient
 
@@ -65,21 +68,47 @@ class OllamaClient:
 
     def __init__(self):
         self.model = config.OLLAMA_MODEL
-        self.host = config.OLLAMA_HOST
+        self.host = (config.OLLAMA_HOST or "http://localhost:11434").rstrip("/")
+        self.timeout = getattr(config, "OLLAMA_TIMEOUT", 120)
+
+    @staticmethod
+    def _strip_thinking(text: str) -> str:
+        # Убираем блоки <think>...</think>, если reasoning-модель вернула их в content
+        cleaned = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
+        return cleaned or text.strip()
 
     def generate(self, messages: list[dict], temperature: float = 0.3) -> str:
-        """POST на {host}/api/chat с телом {"model", "messages", "stream": False}.
+        """POST на {host}/api/chat с телом {"model", "messages", "stream": False}."""
+        url = f"{self.host}/api/chat"
+        payload = {
+            "model": self.model,
+            "messages": messages,
+            "stream": False,
+            "options": {
+                "temperature": temperature,
+            },
+        }
+        try:
+            resp = requests.post(url, json=payload, timeout=self.timeout)
+            resp.raise_for_status()
+            data = resp.json()
+        except requests.RequestException as exc:
+            return f"Ошибка обращения к Ollama ({url}): {exc}"
+        except ValueError as exc:
+            return f"Некорректный ответ Ollama: {exc}"
 
-        Ответ — в data["message"]["content"].
-        У reasoning-моделей ответ приходит с блоком <think>...</think> — решите,
-        показывать его пользователю или вырезать, и обоснуйте выбор на защите.
-        """
-        raise NotImplementedError("П4: реализуйте вызов Ollama")
+        msg = data.get("message") or {}
+        content = msg.get("content")
+        if not isinstance(content, str) or not content.strip():
+            return "Модель Ollama вернула пустой ответ."
+
+        return self._strip_thinking(content)
 
     def count_tokens(self, text: str) -> int:
-        """Оценка длины в токенах — та же логика, что и в GigaChatClient."""
-        raise NotImplementedError("П4: реализуйте подсчёт токенов")
-
+        """Грубая оценка числа токенов (~1 токен на 3 символа для русского текста)."""
+        if not text:
+            return 0
+        return max(1, len(text) // 3)
 
 def build_client() -> LLMClient:
     """Выбрать бэкенд по конфигурации. Готово, менять не нужно."""

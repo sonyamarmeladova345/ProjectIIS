@@ -16,3 +16,4 @@ __pycache__/
 venv/
 .pytest_cache/
 check_fsm.py
+practice-4_check.py
