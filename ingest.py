@@ -42,6 +42,7 @@ ingest.py — сбор исходных данных и наполнение в�
     python ingest.py --eval   # только замер, без переиндексации
 """
 
+import re
 import hashlib
 from pathlib import Path
 
@@ -77,8 +78,10 @@ def clean_text(text: str) -> str:
     Подсказка: начните с re.sub(r"-\n", "", text) и r"\s+" -> " ", посмотрите
     на результат глазами и добавьте правила под свои исходные данные.
     """
-    raise NotImplementedError("П2: реализуйте очистку текста")
-
+    text = text.replace("\xa0", " ")
+    text = re.sub(r"-\s*\n\s*", "", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    return text
 
 def chunk_text(text: str, size: int = config.CHUNK_SIZE,
                overlap: int = config.CHUNK_OVERLAP) -> list[str]:
@@ -90,8 +93,43 @@ def chunk_text(text: str, size: int = config.CHUNK_SIZE,
     Следите за двумя вещами: шаг сдвига равен size - overlap (не size), и
     overlap обязан быть меньше size, иначе цикл не сойдётся.
     """
-    raise NotImplementedError("П2: реализуйте нарезку с перекрытием")
+    if not text:
+        return []
+    if size <= 0:
+        raise ValueError("CHUNK_SIZE должен быть положительным")
+    if overlap < 0 or overlap >= size:
+        raise ValueError("CHUNK_OVERLAP должен быть >= 0 и строго меньше CHUNK_SIZE")
 
+    step = size - overlap
+    chunks: list[str] = []
+    for start in range(0, len(text), step):
+        chunk = text[start : start + size].strip()
+        if chunk:
+            chunks.append(chunk)
+        if start + size >= len(text):
+            break
+    return chunks
+
+DEFAULT_CATEGORY = "general"
+
+CATEGORY_KEYWORDS: dict[str, tuple[str, ...]] = {
+    "status": (
+        "охран", "статус", "егрокн", "реестр", "приказ",
+        "федеральн", "региональн", "памятник", "обязательств",
+    ),
+    "period": (
+        "век", "год", "постройк", "перестройк", "перемещен",
+        "датиров", "возведен", "архитектурн",
+    ),
+    "location": (
+        "адрес", "строен", "улиц", "тверск", "двор",
+        "находит", "располож", "квартал",
+    ),
+    "objects": (
+        "архитектор", "автор", "проект", "подворь", "телеграф",
+        "магазин", "назван", "назначен", "козицк", "елисеев",
+    ),
+}
 
 def detect_category(text: str, source: str) -> str:
     """Определить рубрику чанка.
@@ -103,8 +141,17 @@ def detect_category(text: str, source: str) -> str:
     Достаточно правил по имени файла и ключевым словам — LLM здесь не нужна.
     Пустых категорий быть не должно: заведите рубрику по умолчанию.
     """
-    raise NotImplementedError("П2: реализуйте рубрикацию")
+    src = (source or "").lower()
+    if "register" in src:
+        return "status"
 
+    low = (text or "").lower()
+    scores = {
+        cat: sum(1 for kw in kws if kw in low)
+        for cat, kws in CATEGORY_KEYWORDS.items()
+    }
+    best_cat, best_score = max(scores.items(), key=lambda item: item[1])
+    return best_cat if best_score > 0 else DEFAULT_CATEGORY
 
 # --- Сборка индекса: готова ---
 

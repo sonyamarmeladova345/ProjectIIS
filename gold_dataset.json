@@ -1,35 +1,35 @@
 [
   {
     "id": 1,
-    "question": "ЗАМЕНИТЕ (П2): вопрос, ответ на который прямо есть в корпусе",
-    "expected_sources": ["имя_файла.pdf"],
+    "question": "Кто спроектировал перестройку здания под Елисеевский магазин на Тверской?",
+    "expected_sources": ["eliseevsky-moscow-history.txt"],
     "expected": "",
     "type": "direct"
   },
   {
     "id": 2,
-    "question": "ЗАМЕНИТЕ (П2): вопрос, ответ на который лежит в другом файле",
-    "expected_sources": ["другой_файл.pdf"],
+    "question": "Какой охранный статус присвоен Центральному телеграфу и какой у него номер в реестре?",
+    "expected_sources": ["central-telegraph-register.txt"],
     "expected": "",
     "type": "direct"
   },
   {
     "id": 3,
-    "question": "ЗАМЕНИТЕ (П2): вопрос на стыке двух разделов базы знаний",
-    "expected_sources": ["имя_файла.pdf", "другой_файл.pdf"],
+    "question": "Когда строилось и куда перемещалось Саввинское подворье по разным сведениям?",
+    "expected_sources": ["savvinskoye-history.txt", "savvinskoye-register.txt"],
     "expected": "",
     "type": "cross_section"
   },
   {
     "id": 4,
-    "question": "ЗАМЕНИТЕ (П2): вопрос с неоднозначной формулировкой",
-    "expected_sources": ["имя_файла.pdf"],
+    "question": "Где на Тверской искать этот памятник и какой там номер строения?",
+    "expected_sources": ["savvinskoye-register.txt", "savvinskoye-history.txt"],
     "expected": "",
     "type": "ambiguous"
   },
   {
     "id": 5,
-    "question": "ЗАМЕНИТЕ (П2): вопрос, ответа на который в корпусе НЕТ",
+    "question": "Во сколько сегодня открывается для посетителей Елисеевский магазин и сколько стоит входной билет?",
     "expected_sources": [],
     "expected": "В базе знаний нет ответа на этот вопрос",
     "type": "out_of_scope"
