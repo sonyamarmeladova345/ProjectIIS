@@ -5,6 +5,7 @@
 data/chroma/
 *.db
 security_logs.txt
+data/finops_baseline.json
 
 # Бандлы для переноса и сдачи — собираются вне проекта, но на случай ошибки
 *.bundle
