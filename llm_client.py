@@ -69,7 +69,7 @@ class OllamaClient:
     def __init__(self):
         self.model = config.OLLAMA_MODEL
         self.host = (config.OLLAMA_HOST or "http://localhost:11434").rstrip("/")
-        self.timeout = getattr(config, "OLLAMA_TIMEOUT", 120)
+        self.timeout = getattr(config, "OLLAMA_TIMEOUT", 240)
 
     @staticmethod
     def _strip_thinking(text: str) -> str:

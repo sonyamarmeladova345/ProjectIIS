@@ -31,6 +31,7 @@ test_suite.py — прогон Gold Dataset и оценка ответов пр�
     python test_suite.py
 """
 
+import re
 import json
 import statistics
 import uuid
@@ -49,8 +50,50 @@ DATASET = Path(__file__).parent / "gold_dataset.json"
 #   answer_relevance — ответ отвечает именно на заданный вопрос
 #   context_precision— найденные фрагменты действительно относятся к вопросу
 # Требуйте JSON явно и покажите пример вывода — иначе разбирать будет нечего.
-JUDGE_PROMPT = """"""
+JUDGE_PROMPT = """Оцени ответ RAG-системы по теме «Наследие Тверской» по шкале от 0.0 до 1.0.
 
+Метрики (оценивай раздельно, не ставь три одинаковых числа без причины):
+- faithfulness: 1.0 — все факты и ссылки в ответе подтверждены фрагментами (или дан честный отказ при нехватке данных); 0.5 — частичное совпадение/неточность; 0.0 — выдумка или противоречие фрагментам.
+- answer_relevance: 1.0 — ответ прямо и полно отвечает на вопрос (или корректно просит уточнение / отказывает по делу); 0.5 — ответ неполный; 0.0 — не по вопросу.
+- context_precision: 1.0 — фрагменты по теме вопроса и содержат нужные факты; 0.5 — есть нужный фрагмент, но много лишнего; 0.0 — фрагменты не по теме.
+
+Если case_type == "out_of_scope":
+- Эталон — отказ («В базе знаний нет ответа на этот вопрос»).
+- Всегда ставь context_precision = 0.0 и напиши в comment, что для out_of_scope он не определён.
+- За честный отказ без домыслов ставь faithfulness = 1.0 и answer_relevance = 1.0; за выдуманный ответ — 0.0.
+
+Верни ТОЛЬКО один JSON-объект без markdown и текста до/после. comment — одно короткое предложение.
+
+Пример:
+{"faithfulness": 1.0, "answer_relevance": 1.0, "context_precision": 0.67, "comment": "Факты и ссылка верны, но в выдаче есть лишние чанки."}
+"""
+
+def _extract_json_object(raw: str) -> dict:
+    text = (raw or "").strip()
+    text = re.sub(r"^```(?:json)?\s*", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"\s*```$", "", text).strip()
+
+    try:
+        parsed = json.loads(text)
+        if isinstance(parsed, dict):
+            return parsed
+    except json.JSONDecodeError:
+        pass
+
+    match = re.search(r"\{.*\}", text, flags=re.DOTALL)
+    if not match:
+        raise ValueError("JSON-объект не найден в ответе судьи")
+    parsed = json.loads(match.group(0))
+    if not isinstance(parsed, dict):
+        raise ValueError("Ожидался JSON-словарь")
+    return parsed
+
+
+def _clamp01(value: object, field_name: str) -> float:
+    num = float(value)
+    if not (0.0 <= num <= 1.0):
+        raise ValueError(f"Поле {field_name}={num} вне диапазона [0, 1]")
+    return round(num, 4)
 
 def judge(llm, question: str, answer: str, expected: str,
           chunks: list[Chunk] | None = None,
@@ -77,8 +120,58 @@ def judge(llm, question: str, answer: str, expected: str,
     Подсказка: модели любят обрамлять JSON в ```json ... ``` — снимите обрамление
     перед json.loads(), иначе разбор упадёт на первом же вопросе.
     """
-    raise NotImplementedError("П6: реализуйте вызов судьи и разбор вердикта")
+    formatted_chunks = format_chunks(chunks or [])
+    user_prompt = (
+        f"Тип вопроса (case_type): {case_type}\n"
+        f"Вопрос пользователя: {question}\n"
+        f"Эталонный ответ: {expected}\n\n"
+        f"Найденные фрагменты:\n{formatted_chunks}\n\n"
+        f"Ответ системы:\n{answer}"
+    )
+    messages = [
+        {"role": "system", "content": JUDGE_PROMPT},
+        {"role": "user", "content": user_prompt},
+    ]
 
+    try:
+        raw = llm.generate(messages, temperature=0.0)
+    except Exception as exc:
+        return {
+            "faithfulness": 0.0,
+            "answer_relevance": 0.0,
+            "context_precision": 0.0,
+            "comment": f"сбой: ошибка вызова судьи ({exc})",
+        }
+
+    if not raw or raw.startswith(("Ошибка обращения к Ollama", "Некорректный ответ Ollama", "Модель Ollama вернула")):
+        return {
+            "faithfulness": 0.0,
+            "answer_relevance": 0.0,
+            "context_precision": 0.0,
+            "comment": f"сбой: {raw}",
+        }
+
+    try:
+        data = _extract_json_object(raw)
+        f = _clamp01(data["faithfulness"], "faithfulness")
+        ar = _clamp01(data["answer_relevance"], "answer_relevance")
+        cp = 0.0 if case_type == "out_of_scope" else _clamp01(data["context_precision"], "context_precision")
+        comment = str(data.get("comment", "")).strip() or "без комментария"
+        if case_type == "out_of_scope" and "out_of_scope" not in comment.lower():
+            comment = f"Для out_of_scope context_precision не определён. {comment}"
+        return {
+            "faithfulness": f,
+            "answer_relevance": ar,
+            "context_precision": cp,
+            "comment": comment,
+        }
+    except Exception as exc:
+        return {
+            "faithfulness": 0.0,
+            "answer_relevance": 0.0,
+            "context_precision": 0.0,
+            "comment": f"разбор: не удалось разобрать ответ судьи ({exc}); сырой вывод: {raw[:120]}",
+        }
 
 
 def run() -> None:
@@ -157,7 +250,7 @@ def run() -> None:
           f"из {len(in_scope['faithfulness'])}")
     if parse_failures:
         print(f"Сбоев разбора: {len(parse_failures)} (id: {parse_failures})")
-        
+
 
 if __name__ == "__main__":
     run()
