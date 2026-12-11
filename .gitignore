@@ -15,5 +15,13 @@ __pycache__/
 .venv/
 venv/
 .pytest_cache/
+
+# Тестовые файлы
 check_fsm.py
 practice-4_check.py
+practice-5_check_3-1.py
+practice-5_check_3-2.py
+practice-5_check_3-3.py
+practice-5_check_3-4.py
+practice-5_check_3-6.py
+practice-5_text.txt
